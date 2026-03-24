@@ -1,9 +1,6 @@
-import {
-    onAuthReady
-} from "./authentication.js"
+import { onAuthReady } from "./authentication.js";
 import { db } from "./firebaseConfig.js";
-import { doc, onSnapshot, getDoc } from "firebase/firestore";
-import { collection, getDocs, addDoc, serverTimestamp } from "firebase/firestore";
+import {doc, onSnapshot, getDoc, collection, getDocs, addDoc, serverTimestamp, updateDoc, arrayUnion, arrayRemove } from "firebase/firestore";
 
 // Helper function to add the sample hike documents.
 function addHikeData() {
@@ -63,6 +60,7 @@ function showName() {
         // Get the user's Firestore document from the "users" collection
         // Document ID is the user's unique UID
         const userDoc = await getDoc(doc(db, "users", user.uid));
+        const userData = userDoc.data();
 
         // Determine which name to display:
         const name = userDoc.exists()            // 1️⃣ Use Firestore name if document exists
@@ -73,6 +71,10 @@ function showName() {
         if (nameElement) {
             nameElement.textContent = `${name}!`;
         }
+
+        const bookmarks = userData.bookmarks || [];
+        await displayCardsDynamically(user.uid, bookmarks);
+        
     });
 }
 
@@ -91,7 +93,7 @@ function readQuote(day) {
     });
 }
 
-async function displayCardsDynamically() {
+async function displayCardsDynamically(userID, bookmarks) {
     let cardTemplate = document.getElementById("hikeCardTemplate");
     const hikesCollectionRef = collection(db, "hikes");
 
@@ -112,6 +114,23 @@ async function displayCardsDynamically() {
             // Add the link with the document ID
             newcard.querySelector(".read-more").href = `eachHike.html?docID=${doc.id}`;
 
+            //update bookmark stuff
+            console.log(bookmarks)
+
+            //Assing a unique ID to each bookmark icon for each hike
+            const hikeDocID = doc.id;
+            const icon = newcard.querySelector("i.material-icons");
+            icon.id = "save-"+ hikeDocID;
+            
+            //Check with database if the hike is bookmarked
+            const isBookmarked = bookmarks.includes(hikeDocID);
+
+            //Change the icon look if it is bookmarked
+            icon.innerText = isBookmarked ? "bookmark" : "bookmark_border";
+
+            //Call the functin to toggle and untoggle the bookmark icon and write in database
+            icon.onclick =()=> toggleBookmark(userID, hikeDocID);
+
             // Attach the new card to the container
             document.getElementById("hikes-go-here").appendChild(newcard);
         });
@@ -120,8 +139,41 @@ async function displayCardsDynamically() {
     }
 }
 
-// Call the function to display cards when the page loads
-displayCardsDynamically();
+async function toggleBookmark(userID, hikeDocID){
+    console.log("inside toggle function")
+    //get user and bookmark info
+    const userRef = doc(db, "users", userID);
+    const userSnap = await getDoc(userRef);
+    const userData = userSnap.data() || {};
+    const bookmarks = userData.bookmarks || [];
+    const isBookmarked = bookmarks.includes(hikeDocID);
+
+    //construct the icon ID
+    const iconID = "save-"+hikeDocID;
+    const icon = document.getElementById(iconID);
+
+    //update database
+    try{
+        if (isBookmarked){
+            //already bookmarked, needs to be unbookmarked and remove from database
+            await updateDoc(userRef, {bookmarks:arrayRemove(hikeDocID)});
+            icon.innerText = "bookmark_border";
+            console.log("remove")
+
+        }else{
+            await updateDoc(userRef, {bookmarks:arrayUnion(hikeDocID)});
+            icon.innerText = "bookmark";
+            console.log("add")
+
+        }
+
+    }catch(error){
+        console.error(error);
+    }
+
+}
+
+
 
 readQuote("tuesday");
 
